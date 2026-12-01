@@ -2624,14 +2624,13 @@ window.__ModuleLoader__.load({
         const row = rowFromTarget(event.target);
         if (row === null) return;
         const id = typeof row.getAttribute === 'function' ? row.getAttribute('data-dsh-panel-id') : null;
-        pending = { row, id: typeof id === 'string' ? id : '', pointerId: event.pointerId, y0: event.clientY, moved: false };
-        try {
-          if (typeof row.setPointerCapture === 'function' && event.pointerId !== undefined) {
-            row.setPointerCapture(event.pointerId);
-          }
-        } catch {
-          // 没有捕获也能靠 nav 上的冒泡继续。
-        }
+        // 注意：**不能**在这里 setPointerCapture。
+        //
+        // 指针一旦在 pointerdown 阶段被行容器捕获，浏览器就会把随后的 click
+        // 派发到「pointerdown 目标与 pointerup 目标的最近公共祖先」，也就是行容器；
+        // 行里真正的按钮收不到这次 click —— 表现就是侧栏面板行（插件 / 自动化）
+        // 点了完全没反应。捕获推迟到确认是拖动之后再设。
+        pending = { row, id: typeof id === 'string' ? id : '', pointerId: event.pointerId, y0: event.clientY, moved: false, captured: false };
       };
 
       const onPointerMove = (event) => {
@@ -2646,6 +2645,20 @@ window.__ModuleLoader__.load({
           }
           pending.moved = true;
           draggingId = pending.id;
+          // 确认是拖动之后才捕获指针：这样普通点击的 click 目标仍然是行内按钮，
+          // 而拖动中指针滑出 nav 也不会丢事件。
+          if (pending.captured !== true) {
+            try {
+              if (pending.row !== null && pending.row !== undefined
+                && typeof pending.row.setPointerCapture === 'function'
+                && pending.pointerId !== undefined) {
+                pending.row.setPointerCapture(pending.pointerId);
+                pending.captured = true;
+              }
+            } catch {
+              // 捕获失败也能靠 nav 上的冒泡继续拖。
+            }
+          }
           if (pending.row.style !== undefined) pending.row.style.opacity = '0.45';
           if (typeof pending.row.setAttribute === 'function') pending.row.setAttribute('data-dsh-panel-dragging', '');
           setSortingBody(true);
